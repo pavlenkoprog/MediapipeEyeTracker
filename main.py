@@ -281,16 +281,29 @@ class EyeTracker:
                 normal = self.compute_eye_plane_normal(
                     landmarks, inner_corner_idx, outer_corner_idx, upper_lid_idx
                 )
-                # Смещаем в направлении -normal (вглубь головы)
-                offset_vector = -normal * depth_offset
+                
+                # Убеждаемся, что смещение направлено внутрь глаза (к камере, уменьшая Z)
+                # В MediaPipe Z увеличивается при удалении от камеры
+                # Смещение должно быть внутрь глаза (уменьшать Z, т.е. отрицательный Z)
+                # Поэтому offset_vector = -normal * depth_offset должен иметь отрицательный Z
+                
+                # Вычисляем тестовый offset_vector
+                test_offset = -normal * depth_offset
+                
+                # Если Z-компонента положительная, значит смещение идет от камеры, нужно инвертировать нормаль
+                if test_offset[2] > 0:
+                    normal = -normal
+                    offset_vector = -normal * depth_offset
+                else:
+                    offset_vector = test_offset
             except Exception as e:
-                # Fallback: смещение только по Z
-                offset_vector = np.array([0, 0, depth_offset])
+                # Fallback: смещение только по Z (отрицательное, к камере)
+                offset_vector = np.array([0, 0, -depth_offset])
         else:
-            # Fallback: используем центр контура и смещение по Z
+            # Fallback: используем центр контура и смещение по Z (отрицательное, к камере)
             contour_center = np.array(self.get_eye_contour_center_3d(landmarks, eye_indices))
             eye_midpoint = contour_center
-            offset_vector = np.array([0, 0, depth_offset])
+            offset_vector = np.array([0, 0, -depth_offset])
 
         # Выводим нужные значения
         print(f"\n=== {eye_name.upper()} ===")
