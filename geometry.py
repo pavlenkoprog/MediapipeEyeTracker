@@ -3,7 +3,7 @@
 """
 
 import numpy as np
-from typing import Tuple
+from typing import Tuple, List
 
 
 def rotation_matrix_to_euler(rotation_matrix: np.ndarray) -> Tuple[float, float, float]:
@@ -88,3 +88,33 @@ def compute_plane_normal(
 
     return normal
 
+
+def compute_sphere_center_from_points(points: List[np.ndarray]) -> np.ndarray:
+    """
+    Вычисляет центр сферы, проходящей через точки (метод наименьших квадратов).
+
+    Параметры:
+        points: Список точек (минимум 4 точки для однозначного определения).
+
+    Возвращает:
+        np.ndarray: Центр сферы.
+    """
+    points_array = np.array(points)
+    
+    # Уравнение сферы: (x - cx)^2 + (y - cy)^2 + (z - cz)^2 = r^2
+    # Раскрываем: x^2 + y^2 + z^2 - 2*x*cx - 2*y*cy - 2*z*cz + (cx^2 + cy^2 + cz^2 - r^2) = 0
+    # Линеаризуем: x^2 + y^2 + z^2 = 2*x*cx + 2*y*cy + 2*z*cz + c
+    
+    x = points_array[:, 0]
+    y = points_array[:, 1]
+    z = points_array[:, 2]
+    
+    # Строим систему уравнений
+    A = np.column_stack([2 * x, 2 * y, 2 * z, np.ones(len(points))])
+    b = x**2 + y**2 + z**2
+    
+    # Решаем методом наименьших квадратов
+    result = np.linalg.lstsq(A, b, rcond=None)[0]
+    cx, cy, cz, c = result
+    
+    return np.array([cx, cy, cz])

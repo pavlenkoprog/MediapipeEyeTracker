@@ -69,18 +69,14 @@ class EyeTracker:
         )
 
         # Шаг 2: Вычисляем центры глазных яблок в 3D
-        left_eyeball_center_3d = eye_calculations.compute_eyeball_center_3d(
+        left_eyeball_center_3d, left_eyeball_radius_3d, left_sphere_points = eye_calculations.compute_eyeball_center_3d(
             face_landmarks,
-            constants.LEFT_EYE_INNER_CORNER,
-            constants.LEFT_EYE_OUTER_CORNER,
-            constants.LEFT_UPPER_LID_IDX,
+            constants.LEFT_EYE_INDICES,
             "ЛЕВЫЙ ГЛАЗ"
         )
-        right_eyeball_center_3d = eye_calculations.compute_eyeball_center_3d(
+        right_eyeball_center_3d, right_eyeball_radius_3d, right_sphere_points = eye_calculations.compute_eyeball_center_3d(
             face_landmarks,
-            constants.RIGHT_EYE_INNER_CORNER,
-            constants.RIGHT_EYE_OUTER_CORNER,
-            constants.RIGHT_UPPER_LID_IDX,
+            constants.RIGHT_EYE_INDICES,
             "ПРАВЫЙ ГЛАЗ"
         )
 
@@ -130,6 +126,11 @@ class EyeTracker:
         left_iris_center_2d = project_3d_to_2d(left_iris_center_3d, image.shape)
         right_iris_center_2d = project_3d_to_2d(right_iris_center_3d, image.shape)
 
+        # Проецируем радиус сферы на 2D (приблизительно)
+        height, width = image.shape[:2]
+        left_radius_2d = left_eyeball_radius_3d * width
+        right_radius_2d = right_eyeball_radius_3d * width
+
         annotated_image = image.copy()
         annotated_image = visualization.draw_eye_points(
             annotated_image,
@@ -137,6 +138,10 @@ class EyeTracker:
             right_inner_2d, right_outer_2d, right_upper_lid_2d, right_eye_midpoint_2d,
             left_iris_center_2d, right_iris_center_2d,
             left_eyeball_center_2d, right_eyeball_center_2d,
+            left_radius_2d, right_radius_2d,
+            left_eyeball_center_3d, right_eyeball_center_3d,
+            left_sphere_points, right_sphere_points,
+            image.shape,
             self._last_head_pose
         )
 

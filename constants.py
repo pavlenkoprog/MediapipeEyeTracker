@@ -42,4 +42,5 @@ FACE_3D_MODEL: np.ndarray = np.array([
 EYE_WIDTH: float = 0.06
 EYEBALL_RADIUS: float = 0.03
 DEPTH_OFFSET_FACTOR: float = 0.6  # ~60% радиуса для смещения внутрь глаза
+MAX_EYEBALL_RADIUS: float = 0.07  # Максимальный радиус глазного яблока
 

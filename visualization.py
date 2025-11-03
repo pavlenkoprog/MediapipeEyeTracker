@@ -4,7 +4,7 @@
 
 import cv2
 import numpy as np
-from typing import Tuple, Optional
+from typing import Tuple, Optional, List
 from geometry import rotation_matrix_to_euler
 
 
@@ -51,6 +51,70 @@ def get_eye_key_points_2d(
     return inner_2d, outer_2d, upper_lid_2d, eye_midpoint_2d
 
 
+def draw_sphere_debug(
+    image: np.ndarray,
+    sphere_center: Tuple[float, float, float],
+    sphere_points: List[np.ndarray],
+    image_shape: Tuple[int, int]
+) -> np.ndarray:
+    """
+    Отрисовывает сферу для отладки.
+
+    Параметры:
+        image: Изображение для отрисовки.
+        sphere_center: Центр сферы в 3D (нормализованные координаты MediaPipe).
+        sphere_points: Точки, по которым построена сфера.
+        image_shape: Размеры изображения (высота, ширина).
+
+    Возвращает:
+        np.ndarray: Изображение с нарисованной сферой.
+    """
+    height, width = image_shape[:2]
+    
+    # Проецируем центр сферы на 2D
+    center_2d = (
+        int(sphere_center[0] * width),
+        int(sphere_center[1] * height)
+    )
+    
+    # Вычисляем радиус сферы (среднее расстояние от центра до точек)
+    if len(sphere_points) > 0:
+        distances = [np.linalg.norm(np.array(sphere_center) - point) for point in sphere_points]
+        sphere_radius_3d = np.mean(distances)
+    else:
+        sphere_radius_3d = 0.01  # Значение по умолчанию
+    
+    # Рисуем центр сферы
+    cv2.circle(image, center_2d, 1, (0, 255, 0), -1)  # Зеленый центр
+    
+    # Рисуем точки, по которым построена сфера
+    for i, point_3d in enumerate(sphere_points):
+        point_2d = (int(point_3d[0] * width), int(point_3d[1] * height))
+        cv2.circle(image, point_2d, 1, (255, 255, 0), -1)  # Cyan точки
+        cv2.putText(image, f"P{i+1}", (point_2d[0] + 8, point_2d[1] - 8),
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 0), 1)
+        # Линия от центра сферы до точки
+        cv2.line(image, center_2d, point_2d, (128, 128, 128), 1)
+    
+    # Рисуем контур сферы (окружность в плоскости XY)
+    # Проецируем радиус на экран
+    radius_2d = int(sphere_radius_3d * width)
+    cv2.circle(image, center_2d, radius_2d, (0, 255, 255), 2)  # Желтый контур
+    
+    # Рисуем дополнительные контуры для 3D эффекта
+    # Вертикальный эллипс (проекция сферы при повороте)
+    ellipse_axes = (radius_2d, int(radius_2d * 0.7))
+    cv2.ellipse(image, center_2d, ellipse_axes, 0, 0, 360, (0, 255, 255), 1)
+    cv2.ellipse(image, center_2d, ellipse_axes, 90, 0, 360, (0, 255, 255), 1)
+    
+    # Подпись
+    cv2.putText(image, f"R={sphere_radius_3d:.4f}", 
+               (center_2d[0] + radius_2d + 10, center_2d[1]),
+               cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 255, 255), 1)
+    
+    return image
+
+
 def draw_eye_points(
     image: np.ndarray,
     left_inner_corner: Tuple[int, int],
@@ -65,6 +129,13 @@ def draw_eye_points(
     right_iris_center: Optional[Tuple[int, int]] = None,
     left_eyeball_center: Optional[Tuple[int, int]] = None,
     right_eyeball_center: Optional[Tuple[int, int]] = None,
+    left_eyeball_radius: Optional[float] = None,
+    right_eyeball_radius: Optional[float] = None,
+    left_eyeball_center_3d: Optional[Tuple[float, float, float]] = None,
+    right_eyeball_center_3d: Optional[Tuple[float, float, float]] = None,
+    left_sphere_points: Optional[List[np.ndarray]] = None,
+    right_sphere_points: Optional[List[np.ndarray]] = None,
+    image_shape: Optional[Tuple[int, int]] = None,
     head_pose: Optional[Tuple] = None
 ) -> np.ndarray:
     """
@@ -84,6 +155,8 @@ def draw_eye_points(
         right_iris_center: Центр зрачка правого глаза.
         left_eyeball_center: Центр глазного яблока левого глаза.
         right_eyeball_center: Центр глазного яблока правого глаза.
+        left_eyeball_radius: Радиус сферы левого глаза в пикселях.
+        right_eyeball_radius: Радиус сферы правого глаза в пикселях.
         head_pose: Кортеж (rotation_vector, translation_vector, rotation_matrix) для отображения head pose.
 
     Возвращает:
@@ -135,19 +208,33 @@ def draw_eye_points(
 
     # Рисуем центр зрачка левого глаза (синим цветом) - мелкие точки
     if left_iris_center is not None:
-        cv2.circle(image, left_iris_center, 3, (255, 0, 0), -1)
+        cv2.circle(image, left_iris_center, 1, (255, 0, 0), -1)
 
     # Рисуем центр зрачка правого глаза (синим цветом) - мелкие точки
     if right_iris_center is not None:
-        cv2.circle(image, right_iris_center, 3, (255, 0, 0), -1)
+        cv2.circle(image, right_iris_center, 1, (255, 0, 0), -1)
 
     # Рисуем центр глазного яблока левого глаза (красным цветом) - мелкие точки
     if left_eyeball_center is not None:
-        cv2.circle(image, left_eyeball_center, 3, (0, 0, 255), -1)
+        cv2.circle(image, left_eyeball_center, 1, (0, 0, 255), -1)
 
     # Рисуем центр глазного яблока правого глаза (красным цветом) - мелкие точки
     if right_eyeball_center is not None:
-        cv2.circle(image, right_eyeball_center, 3, (0, 0, 255), -1)
+        cv2.circle(image, right_eyeball_center, 1, (0, 0, 255), -1)
+
+    # Отрисовываем сферу левого глаза для отладки
+    if (left_eyeball_center_3d is not None and 
+            left_sphere_points is not None and image_shape is not None):
+        draw_sphere_debug(
+            image, left_eyeball_center_3d, left_sphere_points, image_shape
+        )
+
+    # Отрисовываем сферу правого глаза для отладки
+    if (right_eyeball_center_3d is not None and 
+            right_sphere_points is not None and image_shape is not None):
+        draw_sphere_debug(
+            image, right_eyeball_center_3d, right_sphere_points, image_shape
+        )
 
     # Рисуем линию от центра глазного яблока к центру зрачка и далее (желтым цветом)
     if (left_eyeball_center is not None and left_iris_center is not None):

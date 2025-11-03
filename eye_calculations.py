@@ -3,9 +3,9 @@
 """
 
 import numpy as np
-from typing import Tuple, List, Optional
+from typing import Tuple, List
 import constants
-from geometry import compute_plane_normal
+from geometry import compute_plane_normal, compute_sphere_center_from_points
 
 
 def get_iris_center_3d(
@@ -67,66 +67,76 @@ def compute_eye_plane_normal(
 
 def compute_eyeball_center_3d(
     landmarks: any,
-    inner_corner_idx: int,
-    outer_corner_idx: int,
-    upper_lid_idx: Optional[int] = None,
+    eye_indices: List[int],
     eye_name: str = "Глаз"
-) -> Tuple[float, float, float]:
+) -> Tuple[Tuple[float, float, float], float, List[np.ndarray]]:
     """
-    Вычисляет центр глазного яблока (eyeball center) в 3D пространстве.
+    Вычисляет центр и радиус глазного яблока (eyeball center) в 3D пространстве.
 
     Параметры:
         landmarks: Объект landmarks из MediaPipe.
-        inner_corner_idx: Индекс внутреннего угла глаза.
-        outer_corner_idx: Индекс внешнего угла глаза.
-        upper_lid_idx: Индекс верхней точки века (опционально).
+        eye_indices: Список индексов точек глаза для построения сферы.
         eye_name: Название глаза для отладки.
 
     Возвращает:
-        Tuple[float, float, float]: 3D координаты центра глазного яблока (x, y, z).
+        Tuple[Tuple[float, float, float], float, List[np.ndarray]]: 
+            ((x, y, z) - 3D координаты центра глазного яблока, радиус, список точек).
     """
-    # Получаем углы глаза в 3D
-    inner_corner = landmarks.landmark[inner_corner_idx]
-    outer_corner = landmarks.landmark[outer_corner_idx]
-
-    inner_3d = np.array([inner_corner.x, inner_corner.y, inner_corner.z])
-    outer_3d = np.array([outer_corner.x, outer_corner.y, outer_corner.z])
-
-    # Вычисляем середину глазной щели
-    eye_midpoint = (inner_3d + outer_3d) / 2.0
-
-    # Используем нормаль плоскости через верхнюю точку века
-    normal = compute_eye_plane_normal(
-        landmarks, inner_corner_idx, outer_corner_idx, upper_lid_idx
-    )
+    # Получаем точки глаза в 3D
+    points = []
+    for idx in eye_indices:
+        landmark = landmarks.landmark[idx]
+        point = np.array([landmark.x, landmark.y, landmark.z])
+        points.append(point)
     
-    # Смещение внутрь глаза (в направлении нормали к плоскости глаза)
-    depth_offset = constants.EYEBALL_RADIUS * constants.DEPTH_OFFSET_FACTOR
+    # Вычисляем центр сферы методом наименьших квадратов
+    eyeball_center = compute_sphere_center_from_points(points)
     
-    # Убеждаемся, что смещение направлено внутрь глаза (к камере, уменьшая Z)
-    # В MediaPipe Z увеличивается при удалении от камеры
-    # Смещение должно быть внутрь глаза (уменьшать Z, т.е. отрицательный Z)
-    test_offset = -normal * depth_offset
+    # Вычисляем радиус как среднее расстояние от центра до точек
+    distances = [np.linalg.norm(eyeball_center - point) for point in points]
+    eyeball_radius = np.mean(distances)
     
-    # Если Z-компонента положительная, значит смещение идет от камеры, нужно инвертировать нормаль
-    if test_offset[2] > 0:
-        normal = -normal
-        offset_vector = -normal * depth_offset
-    else:
-        offset_vector = test_offset
-
+    # Если радиус превышает максимальный, пересчитываем центр с учетом ограничения
+    if eyeball_radius > constants.MAX_EYEBALL_RADIUS:
+        # Используем фиксированный радиус и пересчитываем центр
+        # Минимизируем сумму квадратов отклонений при фиксированном радиусе
+        eyeball_radius = constants.MAX_EYEBALL_RADIUS
+        
+        # Пересчитываем центр так, чтобы минимизировать отклонения
+        # Ищем центр, который минимизирует |center - point|^2 при условии |center - point| <= MAX_RADIUS
+        # Используем итеративный подход: смещаем центр к точкам, которые слишком далеко
+        max_iterations = 10
+        for _ in range(max_iterations):
+            distances = [np.linalg.norm(eyeball_center - point) for point in points]
+            max_distance = max(distances)
+            
+            if max_distance <= constants.MAX_EYEBALL_RADIUS:
+                break
+            
+            # Находим точку с максимальным расстоянием и смещаем центр к ней
+            max_idx = distances.index(max_distance)
+            direction = points[max_idx] - eyeball_center
+            direction_norm = np.linalg.norm(direction)
+            if direction_norm > 0:
+                # Смещаем центр так, чтобы расстояние до самой дальней точки стало MAX_RADIUS
+                shift = direction * (max_distance - constants.MAX_EYEBALL_RADIUS) / direction_norm
+                eyeball_center = eyeball_center + shift * 0.5  # Частичное смещение для стабильности
+        
+        # Финальный расчет радиуса
+        distances = [np.linalg.norm(eyeball_center - point) for point in points]
+        eyeball_radius = np.mean(distances)
+    
     # Выводим нужные значения
     print(f"\n=== {eye_name.upper()} ===")
-    print(f"eye_midpoint: x={eye_midpoint[0]:.6f}, y={eye_midpoint[1]:.6f}, z={eye_midpoint[2]:.6f}")
-    print(f"eye_width: {constants.EYE_WIDTH:.6f}")
-    print(f"eyeball_radius: {constants.EYEBALL_RADIUS:.6f}")
-    print(f"offset_vector: x={offset_vector[0]:.6f}, y={offset_vector[1]:.6f}, z={offset_vector[2]:.6f}")
+    print(f"Количество точек для сферы: {len(points)}")
+    print(f"eyeball_center: x={eyeball_center[0]:.6f}, y={eyeball_center[1]:.6f}, z={eyeball_center[2]:.6f}")
+    print(f"eyeball_radius: {eyeball_radius:.6f}")
     print("=" * 60)
 
-    # Центр глазного яблока
-    eyeball_center = eye_midpoint + offset_vector
+    center_3d = (float(eyeball_center[0]), float(eyeball_center[1]), float(eyeball_center[2]))
+    return center_3d, float(eyeball_radius), points
 
-    return (float(eyeball_center[0]), float(eyeball_center[1]), float(eyeball_center[2]))
+
 
 
 def compute_gaze_vector_3d(
