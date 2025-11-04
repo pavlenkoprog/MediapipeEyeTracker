@@ -273,14 +273,14 @@ class EyeTracker:
             elif key == ord('c'):
                 # Начать/повторить калибровку
                 calibrator.start_calibration()
-                print("Калибровка начата. Смотрите на точки в углах экрана и нажимайте ПРОБЕЛ.")
+                print("Calibration started. Look at the points on screen and press SPACE.")
             elif key == ord(' '):
                 # Добавить образец калибровки
                 if calibrator.is_calibrating and last_gaze_local is not None:
                     if calibrator.add_calibration_sample(last_gaze_local):
-                        print("Калибровка завершена!")
+                        print("Calibration completed!")
                     else:
-                        print(f"Точка {calibrator.current_point_index}/4 зафиксирована.")
+                        print(f"Point {calibrator.current_point_index}/9 recorded.")
 
         cap.release()
         cv2.destroyAllWindows()

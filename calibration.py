@@ -23,20 +23,30 @@ class GazeCalibrator:
         self.screen_width = screen_width
         self.screen_height = screen_height
         
-        # 4 точки калибровки в углах экрана
+        # 9 точек калибровки: 4 угла + 4 центра сторон + 1 центр
         self.calibration_points = [
-            (0, 0),  # Верхний левый
-            (screen_width, 0),  # Верхний правый
-            (screen_width, screen_height),  # Нижний правый
-            (0, screen_height),  # Нижний левый
+            (0, 0),  # Верхний левый угол
+            (screen_width, 0),  # Верхний правый угол
+            (screen_width, screen_height),  # Нижний правый угол
+            (0, screen_height),  # Нижний левый угол
+            (screen_width // 2, 0),  # Верхний центр
+            (screen_width, screen_height // 2),  # Правый центр
+            (screen_width // 2, screen_height),  # Нижний центр
+            (0, screen_height // 2),  # Левый центр
+            (screen_width // 2, screen_height // 2),  # Центр экрана
         ]
         
         # Собранные данные калибровки: {point_index: [gaze_vectors]}
         self.calibration_data: Dict[int, List[np.ndarray]] = {
-            0: [],  # Верхний левый
-            1: [],  # Верхний правый
-            2: [],  # Нижний правый
-            3: [],  # Нижний левый
+            0: [],  # Верхний левый угол
+            1: [],  # Верхний правый угол
+            2: [],  # Нижний правый угол
+            3: [],  # Нижний левый угол
+            4: [],  # Верхний центр
+            5: [],  # Правый центр
+            6: [],  # Нижний центр
+            7: [],  # Левый центр
+            8: [],  # Центр экрана
         }
         
         self.current_point_index = 0
@@ -50,7 +60,7 @@ class GazeCalibrator:
         """Начинает процесс калибровки."""
         self.is_calibrating = True
         self.current_point_index = 0
-        self.calibration_data = {i: [] for i in range(4)}
+        self.calibration_data = {i: [] for i in range(9)}
         self.calibration_complete = False
         self.transformation_matrix = None
     
@@ -86,7 +96,7 @@ class GazeCalibrator:
         self.current_point_index += 1
         
         # Проверяем, завершена ли калибровка
-        if self.current_point_index >= 4:
+        if self.current_point_index >= 9:
             self._compute_transformation()
             self.is_calibrating = False
             self.calibration_complete = True
@@ -103,7 +113,7 @@ class GazeCalibrator:
         gaze_vectors = []
         screen_points = []
         
-        for i in range(4):
+        for i in range(9):
             if len(self.calibration_data[i]) > 0:
                 # Используем средний вектор для каждой точки
                 gaze_vec = self.calibration_data[i][0]
@@ -112,7 +122,7 @@ class GazeCalibrator:
                 gaze_vectors.append(gaze_vec)
                 screen_points.append(screen_point)
         
-        if len(gaze_vectors) < 4:
+        if len(gaze_vectors) < 9:
             return
         
         gaze_vectors = np.array(gaze_vectors)
@@ -200,7 +210,7 @@ class GazeCalibrator:
         cv2.circle(image, (img_x, img_y), 13, (0, 255, 0), 2)
         
         # Текст инструкции (тонкий шрифт, смещен ниже чтобы не перекрывать)
-        text = f"Look at the point and press SPACE (Point {self.current_point_index + 1}/4)"
+        text = f"Look at the point and press SPACE (Point {self.current_point_index + 1}/9)"
         cv2.putText(image, text, (10, 120), 
                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
         
