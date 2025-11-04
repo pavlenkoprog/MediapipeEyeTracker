@@ -5,7 +5,6 @@
 import cv2
 import numpy as np
 from typing import Tuple, Optional, List
-from geometry import rotation_matrix_to_euler
 
 
 def get_eye_key_points_2d(
@@ -136,8 +135,9 @@ def draw_eye_points(
     left_iris_points_2d: Optional[List[Tuple[int, int]]] = None,
     right_iris_points_2d: Optional[List[Tuple[int, int]]] = None,
     image_shape: Optional[Tuple[int, int]] = None,
-    avg_gaze_vector: Optional[np.ndarray] = None,
-    head_pose: Optional[Tuple] = None
+    left_gaze_local: Optional[np.ndarray] = None,
+    right_gaze_local: Optional[np.ndarray] = None,
+    avg_gaze_local: Optional[np.ndarray] = None
 ) -> np.ndarray:
     """
     Отрисовывает ключевые точки для вычисления центра глаза и линии.
@@ -272,43 +272,46 @@ def draw_eye_points(
             )
             cv2.line(image, right_eyeball_center, extended_point, (0, 255, 255), 2)
 
-    # Рисуем средний вектор взгляда из центра каждого глаза
-    if (avg_gaze_vector is not None and image_shape is not None and
-            left_eyeball_center_3d is not None and right_eyeball_center_3d is not None):
+    # Рисуем локальный вектор взгляда левого глаза
+    if (left_gaze_local is not None and image_shape is not None and
+            left_eyeball_center_3d is not None):
         height, width = image_shape[:2]
         
-        # Проецируем средний вектор на 2D из центра левого глаза
+        # Проецируем центр левого глаза на 2D
         left_center_2d = (
             int(left_eyeball_center_3d[0] * width),
             int(left_eyeball_center_3d[1] * height)
         )
-        # Проецируем направление вектора (учитываем масштаб)
-        left_extended = (
-            int(left_center_2d[0] + avg_gaze_vector[0] * 500),
-            int(left_center_2d[1] + avg_gaze_vector[1] * 500)
-        )
-        cv2.line(image, left_center_2d, left_extended, (0, 0, 255), 1)
         
-        # Проецируем средний вектор на 2D из центра правого глаза
+        # Проецируем направление локального вектора (учитываем масштаб)
+        left_extended = (
+            int(left_center_2d[0] + left_gaze_local[0] * 500),
+            int(left_center_2d[1] + left_gaze_local[1] * 500)
+        )
+        
+        # Рисуем локальный вектор левого глаза (красный, тонкий)
+        cv2.line(image, left_center_2d, left_extended, (0, 0, 255), 1)
+    
+    # Рисуем локальный вектор взгляда правого глаза
+    if (right_gaze_local is not None and image_shape is not None and
+            right_eyeball_center_3d is not None):
+        height, width = image_shape[:2]
+        
+        # Проецируем центр правого глаза на 2D
         right_center_2d = (
             int(right_eyeball_center_3d[0] * width),
             int(right_eyeball_center_3d[1] * height)
         )
+        
+        # Проецируем направление локального вектора (учитываем масштаб)
         right_extended = (
-            int(right_center_2d[0] + avg_gaze_vector[0] * 500),
-            int(right_center_2d[1] + avg_gaze_vector[1] * 500)
+            int(right_center_2d[0] + right_gaze_local[0] * 500),
+            int(right_center_2d[1] + right_gaze_local[1] * 500)
         )
+        
+        # Рисуем локальный вектор правого глаза (красный, тонкий)
         cv2.line(image, right_center_2d, right_extended, (0, 0, 255), 1)
 
-    # Отображаем информацию о head pose (если доступна)
-    if head_pose is not None:
-        _, _, rotation_matrix = head_pose
-        yaw, pitch, roll = rotation_matrix_to_euler(rotation_matrix)
-        
-        # Отображаем углы поворота головы
-        pose_text = f"Yaw: {yaw:.1f}  Pitch: {pitch:.1f}  Roll: {roll:.1f}"
-        cv2.putText(image, pose_text, (10, 30), 
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
 
     return image
 

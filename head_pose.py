@@ -69,21 +69,19 @@ class HeadPoseEstimator:
 
         # Получаем 2D координаты выбранных точек лица
         image_points = []
-        model_points = []
 
         # Используем более надежные точки
         landmark_indices = constants.FACE_LANDMARK_INDICES
         
-        for i, idx in enumerate(landmark_indices):
+        for idx in landmark_indices:
             if idx < len(landmarks.landmark):
                 landmark = landmarks.landmark[idx]
                 # 2D координаты в пикселях
                 image_points.append([landmark.x * width, landmark.y * height])
-                # Используем упрощенную 3D модель
-                model_points.append(constants.FACE_3D_MODEL[i % len(constants.FACE_3D_MODEL)])
 
         image_points = np.array(image_points, dtype=np.float64)
-        model_points = np.array(model_points, dtype=np.float64)
+        # Используем фиксированную 3D модель лица (в миллиметрах)
+        model_points = constants.FACE_3D_MODEL
 
         # Решаем PnP задачу
         success, rotation_vector, translation_vector = cv2.solvePnP(

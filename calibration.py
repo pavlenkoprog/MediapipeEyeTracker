@@ -1,0 +1,208 @@
+"""
+Модуль для калибровки системы отслеживания взгляда.
+"""
+
+import numpy as np
+from typing import List, Tuple, Optional, Dict
+import cv2
+
+
+class GazeCalibrator:
+    """
+    Класс для калибровки системы отслеживания взгляда по 4 точкам в углах экрана.
+    """
+    
+    def __init__(self, screen_width: int, screen_height: int):
+        """
+        Инициализирует калибратор.
+        
+        Параметры:
+            screen_width: Ширина экрана в пикселях.
+            screen_height: Высота экрана в пикселях.
+        """
+        self.screen_width = screen_width
+        self.screen_height = screen_height
+        
+        # 4 точки калибровки в углах экрана
+        self.calibration_points = [
+            (0, 0),  # Верхний левый
+            (screen_width, 0),  # Верхний правый
+            (screen_width, screen_height),  # Нижний правый
+            (0, screen_height),  # Нижний левый
+        ]
+        
+        # Собранные данные калибровки: {point_index: [gaze_vectors]}
+        self.calibration_data: Dict[int, List[np.ndarray]] = {
+            0: [],  # Верхний левый
+            1: [],  # Верхний правый
+            2: [],  # Нижний правый
+            3: [],  # Нижний левый
+        }
+        
+        self.current_point_index = 0
+        self.is_calibrating = False
+        self.calibration_complete = False
+        
+        # Матрица преобразования (будет вычислена после калибровки)
+        self.transformation_matrix: Optional[np.ndarray] = None
+    
+    def start_calibration(self) -> None:
+        """Начинает процесс калибровки."""
+        self.is_calibrating = True
+        self.current_point_index = 0
+        self.calibration_data = {i: [] for i in range(4)}
+        self.calibration_complete = False
+        self.transformation_matrix = None
+    
+    def stop_calibration(self) -> None:
+        """Останавливает процесс калибровки."""
+        self.is_calibrating = False
+    
+    def add_calibration_sample(self, gaze_vector: np.ndarray) -> bool:
+        """
+        Добавляет образец калибровки для текущей точки.
+        
+        Параметры:
+            gaze_vector: Локальный вектор взгляда (3D).
+            
+        Возвращает:
+            bool: True если калибровка завершена, False иначе.
+        """
+        if not self.is_calibrating:
+            return False
+        
+        # Добавляем образец для текущей точки
+        self.calibration_data[self.current_point_index].append(gaze_vector.copy())
+        
+        # Вычисляем средний вектор для текущей точки
+        if len(self.calibration_data[self.current_point_index]) > 0:
+            avg_vector = np.mean(self.calibration_data[self.current_point_index], axis=0)
+            norm = np.linalg.norm(avg_vector)
+            if norm > 0:
+                avg_vector = avg_vector / norm
+            self.calibration_data[self.current_point_index] = [avg_vector]
+        
+        # Переходим к следующей точке
+        self.current_point_index += 1
+        
+        # Проверяем, завершена ли калибровка
+        if self.current_point_index >= 4:
+            self._compute_transformation()
+            self.is_calibrating = False
+            self.calibration_complete = True
+            return True
+        
+        return False
+    
+    def _compute_transformation(self) -> None:
+        """
+        Вычисляет матрицу преобразования из векторов взгляда в координаты экрана.
+        Использует метод наименьших квадратов для решения системы уравнений.
+        """
+        # Собираем данные для решения
+        gaze_vectors = []
+        screen_points = []
+        
+        for i in range(4):
+            if len(self.calibration_data[i]) > 0:
+                # Используем средний вектор для каждой точки
+                gaze_vec = self.calibration_data[i][0]
+                screen_point = self.calibration_points[i]
+                
+                gaze_vectors.append(gaze_vec)
+                screen_points.append(screen_point)
+        
+        if len(gaze_vectors) < 4:
+            return
+        
+        gaze_vectors = np.array(gaze_vectors)
+        screen_points = np.array(screen_points)
+        
+        # Используем только X и Y компоненты вектора взгляда для простоты
+        # Строим систему уравнений: screen_point = A * gaze_vector_xy + b
+        # Используем метод наименьших квадратов
+        
+        # Создаем матрицу A для X координаты экрана
+        A_x = np.column_stack([gaze_vectors[:, 0], gaze_vectors[:, 1], np.ones(len(gaze_vectors))])
+        b_x = screen_points[:, 0]
+        
+        # Создаем матрицу A для Y координаты экрана
+        A_y = np.column_stack([gaze_vectors[:, 0], gaze_vectors[:, 1], np.ones(len(gaze_vectors))])
+        b_y = screen_points[:, 1]
+        
+        # Решаем методом наименьших квадратов
+        coeffs_x = np.linalg.lstsq(A_x, b_x, rcond=None)[0]
+        coeffs_y = np.linalg.lstsq(A_y, b_y, rcond=None)[0]
+        
+        # Формируем матрицу преобразования
+        self.transformation_matrix = np.array([
+            [coeffs_x[0], coeffs_x[1], coeffs_x[2]],
+            [coeffs_y[0], coeffs_y[1], coeffs_y[2]],
+            [0, 0, 1]
+        ])
+    
+    def predict_screen_point(self, gaze_vector: np.ndarray) -> Optional[Tuple[int, int]]:
+        """
+        Предсказывает точку на экране по вектору взгляда.
+        
+        Параметры:
+            gaze_vector: Локальный вектор взгляда (3D).
+            
+        Возвращает:
+            Tuple[int, int] | None: Координаты на экране или None если калибровка не завершена.
+        """
+        if not self.calibration_complete or self.transformation_matrix is None:
+            return None
+        
+        # Используем X и Y компоненты вектора взгляда
+        gaze_xy = np.array([gaze_vector[0], gaze_vector[1], 1.0])
+        
+        # Применяем преобразование
+        screen_point = self.transformation_matrix @ gaze_xy
+        
+        # Ограничиваем координаты границами экрана
+        x = int(np.clip(screen_point[0], 0, self.screen_width))
+        y = int(np.clip(screen_point[1], 0, self.screen_height))
+        
+        return (x, y)
+    
+    def get_current_calibration_point(self) -> Tuple[int, int]:
+        """
+        Возвращает текущую точку калибровки.
+        
+        Возвращает:
+            Tuple[int, int]: Координаты текущей точки калибровки.
+        """
+        return self.calibration_points[self.current_point_index]
+    
+    def draw_calibration_ui(self, image: np.ndarray) -> np.ndarray:
+        """
+        Отрисовывает интерфейс калибровки на изображении.
+        
+        Параметры:
+            image: Изображение для отрисовки.
+            
+        Возвращает:
+            np.ndarray: Изображение с интерфейсом калибровки.
+        """
+        if not self.is_calibrating:
+            return image
+        
+        height, width = image.shape[:2]
+        
+        # Масштабируем координаты точки калибровки на размер изображения
+        screen_x, screen_y = self.get_current_calibration_point()
+        img_x = int(screen_x * width / self.screen_width)
+        img_y = int(screen_y * height / self.screen_height)
+        
+        # Рисуем большую точку калибровки
+        cv2.circle(image, (img_x, img_y), 20, (0, 255, 0), -1)
+        cv2.circle(image, (img_x, img_y), 25, (0, 255, 0), 3)
+        
+        # Текст инструкции
+        text = f"Смотрите на точку и нажмите ПРОБЕЛ (Точка {self.current_point_index + 1}/4)"
+        cv2.putText(image, text, (10, 30), 
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        
+        return image
+

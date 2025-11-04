@@ -126,12 +126,6 @@ def compute_eyeball_center_3d(
         distances = [np.linalg.norm(eyeball_center - point) for point in points]
         eyeball_radius = np.mean(distances)
     
-    # Выводим нужные значения
-    print(f"\n=== {eye_name.upper()} ===")
-    print(f"Количество точек для сферы: {len(points)}")
-    print(f"eyeball_center: x={eyeball_center[0]:.6f}, y={eyeball_center[1]:.6f}, z={eyeball_center[2]:.6f}")
-    print(f"eyeball_radius: {eyeball_radius:.6f}")
-    print("=" * 60)
 
     center_3d = (float(eyeball_center[0]), float(eyeball_center[1]), float(eyeball_center[2]))
     return center_3d, float(eyeball_radius), points
@@ -167,6 +161,8 @@ def compute_gaze_vector_3d(
         gaze_local = gaze_local / norm
 
     # Преобразуем в мировую систему координат через матрицу поворота головы
-    gaze_world = head_rotation_matrix @ gaze_local
+    # rotation_matrix из solvePnP поворачивает из системы модели в систему камеры
+    # Для преобразования вектора из системы лица в систему камеры используем транспонированную матрицу
+    gaze_world = head_rotation_matrix.T @ gaze_local
 
     return gaze_world

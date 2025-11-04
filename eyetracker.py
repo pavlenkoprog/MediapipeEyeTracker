@@ -10,7 +10,6 @@ from typing import Tuple, Optional
 import constants
 import landmarks
 import eye_calculations
-import head_pose
 import visualization
 from geometry import project_3d_to_2d
 
@@ -35,12 +34,11 @@ class EyeTracker:
         self.mp_drawing = mp.solutions.drawing_utils
         self.mp_drawing_styles = mp.solutions.drawing_styles
 
-        # Инициализируем head pose estimator
-        self.head_pose_estimator = head_pose.HeadPoseEstimator()
-
         # Временные переменные для сохранения данных между кадрами
-        self._last_head_pose = None
-        self._last_gaze_vectors = None
+        self._last_gaze_local = None
+        self._last_left_gaze_local = None
+        self._last_right_gaze_local = None
+        self._last_avg_gaze_local = None
 
     def process_frame(self, image: np.ndarray) -> Optional[np.ndarray]:
         """
@@ -63,12 +61,7 @@ class EyeTracker:
             face_landmarks, image.shape
         )
 
-        # Шаг 1: Оценка head pose
-        rotation_vector, translation_vector, rotation_matrix = self.head_pose_estimator.estimate_head_pose(
-            face_landmarks, image.shape
-        )
-
-        # Шаг 2: Вычисляем центры глазных яблок в 3D
+        # Вычисляем центры глазных яблок в 3D
         left_eyeball_center_3d, left_eyeball_radius_3d, left_sphere_points = eye_calculations.compute_eyeball_center_3d(
             face_landmarks,
             constants.LEFT_EYE_INDICES,
@@ -112,45 +105,60 @@ class EyeTracker:
         )
 
         # Шаг 3: Вычисляем локальные векторы направления взгляда (до преобразования)
-        left_gaze_local = np.array(left_iris_center_3d) - np.array(left_eyeball_center_3d)
-        left_gaze_local_norm = np.linalg.norm(left_gaze_local)
+        left_gaze_local_raw = np.array(left_iris_center_3d) - np.array(left_eyeball_center_3d)
+        left_gaze_local_norm = np.linalg.norm(left_gaze_local_raw)
         if left_gaze_local_norm > 0:
-            left_gaze_local = left_gaze_local / left_gaze_local_norm
+            left_gaze_local_raw = left_gaze_local_raw / left_gaze_local_norm
         
-        right_gaze_local = np.array(right_iris_center_3d) - np.array(right_eyeball_center_3d)
-        right_gaze_local_norm = np.linalg.norm(right_gaze_local)
+        right_gaze_local_raw = np.array(right_iris_center_3d) - np.array(right_eyeball_center_3d)
+        right_gaze_local_norm = np.linalg.norm(right_gaze_local_raw)
         if right_gaze_local_norm > 0:
-            right_gaze_local = right_gaze_local / right_gaze_local_norm
+            right_gaze_local_raw = right_gaze_local_raw / right_gaze_local_norm
         
-        # Усредняем локальные направления взгляда
-        avg_gaze_local = (left_gaze_local + right_gaze_local) / 2.0        
+        # Сглаживаем локальные векторы на 50% (экспоненциальное сглаживание)
+        # smoothed = 0.5 * previous + 0.1 * current
+        if self._last_left_gaze_local is not None:
+            left_gaze_local = 0.3 * self._last_left_gaze_local + 0.1 * left_gaze_local_raw
+            left_gaze_local_norm = np.linalg.norm(left_gaze_local)
+            if left_gaze_local_norm > 0:
+                left_gaze_local = left_gaze_local / left_gaze_local_norm
+        else:
+            left_gaze_local = left_gaze_local_raw
         
-        # Инвертируем средний вектор (меняем направление на противоположное)
+        if self._last_right_gaze_local is not None:
+            right_gaze_local = 0.3 * self._last_right_gaze_local + 0.1 * right_gaze_local_raw
+            right_gaze_local_norm = np.linalg.norm(right_gaze_local)
+            if right_gaze_local_norm > 0:
+                right_gaze_local = right_gaze_local / right_gaze_local_norm
+        else:
+            right_gaze_local = right_gaze_local_raw
         
-        # Вычисляем векторы направления взгляда для отображения индивидуальных
-        left_gaze_vector = eye_calculations.compute_gaze_vector_3d(
-            left_eyeball_center_3d,
-            left_iris_center_3d,
-            rotation_matrix
-        )
-        right_gaze_vector = eye_calculations.compute_gaze_vector_3d(
-            right_eyeball_center_3d,
-            right_iris_center_3d,
-            rotation_matrix
-        )        
+        # Сохраняем сглаженные векторы для следующего кадра
+        self._last_left_gaze_local = left_gaze_local
+        self._last_right_gaze_local = right_gaze_local
         
-        # Выводим значения векторов в консоль
-        print("\n=== ВЕКТОРЫ ВЗГЛЯДА ===")
-        print(f"left_gaze_local: x={left_gaze_local[0]:.6f}, y={left_gaze_local[1]:.6f}, z={left_gaze_local[2]:.6f}")
-        print(f"right_gaze_local: x={right_gaze_local[0]:.6f}, y={right_gaze_local[1]:.6f}, z={right_gaze_local[2]:.6f}")
-        print(f"avg_gaze_local: x={avg_gaze_local[0]:.6f}, y={avg_gaze_local[1]:.6f}, z={avg_gaze_local[2]:.6f}")
-        print(f"left_gaze_vector (world): x={left_gaze_vector[0]:.6f}, y={left_gaze_vector[1]:.6f}, z={left_gaze_vector[2]:.6f}")
-        print(f"right_gaze_vector (world): x={right_gaze_vector[0]:.6f}, y={right_gaze_vector[1]:.6f}, z={right_gaze_vector[2]:.6f}")
+        # Усредняем сглаженные локальные направления взгляда
+        avg_gaze_local = (left_gaze_local + right_gaze_local) / 2.0
+        avg_gaze_local_norm = np.linalg.norm(avg_gaze_local)
+        if avg_gaze_local_norm > 0:
+            avg_gaze_local = avg_gaze_local / avg_gaze_local_norm
+        
+        # Дополнительно сглаживаем средний вектор на 50%
+        if self._last_avg_gaze_local is not None:
+            avg_gaze_local = 0.3 * self._last_avg_gaze_local + 0.1 * avg_gaze_local
+            avg_gaze_local_norm = np.linalg.norm(avg_gaze_local)
+            if avg_gaze_local_norm > 0:
+                avg_gaze_local = avg_gaze_local / avg_gaze_local_norm
+        
+        # Сохраняем средний вектор для следующего кадра
+        self._last_avg_gaze_local = avg_gaze_local
+        
+        # Используем локальный вектор взгляда (без преобразования в глобальную систему)
+        avg_gaze_local_final = avg_gaze_local
+        
+        # Сохраняем локальный вектор для использования в калибровке
+        self._last_gaze_local = avg_gaze_local_final
 
-        print("=" * 60)
-
-        # Сохраняем данные для использования в отрисовке
-        self._last_head_pose = (rotation_vector, translation_vector, rotation_matrix)
 
         # Проецируем центры глазных яблок на 2D
         left_eyeball_center_2d = project_3d_to_2d(left_eyeball_center_3d, image.shape)
@@ -177,8 +185,9 @@ class EyeTracker:
             left_sphere_points, right_sphere_points,
             left_iris_points_2d, right_iris_points_2d,
             image.shape,
-            avg_gaze_local,
-            self._last_head_pose
+            left_gaze_local,
+            right_gaze_local,
+            avg_gaze_local_final
         )
 
         return annotated_image
@@ -195,6 +204,24 @@ class EyeTracker:
         if not cap.isOpened():
             print(f"Ошибка: Не удалось открыть источник {source}")
             return
+        
+        # Получаем разрешение экрана
+        import tkinter as tk
+        root = tk.Tk()
+        screen_width = root.winfo_screenwidth()
+        screen_height = root.winfo_screenheight()
+        root.destroy()
+        
+        # Импортируем калибратор
+        import calibration
+        calibrator = calibration.GazeCalibrator(screen_width, screen_height)
+        
+        # Последний локальный вектор взгляда
+        last_gaze_local = None
+        
+        # Создаем окно в полноэкранном режиме
+        cv2.namedWindow('Eye Tracker', cv2.WINDOW_NORMAL)
+        cv2.setWindowProperty('Eye Tracker', cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 
         while True:
             ret, frame = cap.read()
@@ -204,11 +231,42 @@ class EyeTracker:
             processed_frame = self.process_frame(frame)
             if processed_frame is not None:
                 frame = processed_frame
+                # Получаем локальный вектор из последнего кадра
+                if hasattr(self, '_last_gaze_local'):
+                    last_gaze_local = self._last_gaze_local
+            
+            # Отрисовываем интерфейс калибровки если идет калибровка
+            if calibrator.is_calibrating:
+                frame = calibrator.draw_calibration_ui(frame)
+            
+            # Если калибровка завершена, показываем предсказанную точку
+            if calibrator.calibration_complete and last_gaze_local is not None:
+                predicted_point = calibrator.predict_screen_point(last_gaze_local)
+                if predicted_point:
+                    # Масштабируем координаты на размер окна
+                    height, width = frame.shape[:2]
+                    img_x = int(predicted_point[0] * width / screen_width)
+                    img_y = int(predicted_point[1] * height / screen_height)
+                    cv2.circle(frame, (img_x, img_y), 10, (255, 0, 0), -1)
+            
+            # Растягиваем изображение на весь экран
+            frame_resized = cv2.resize(frame, (screen_width, screen_height))
+            cv2.imshow('Eye Tracker', frame_resized)
 
-            cv2.imshow('Eye Tracker', frame)
-
-            if cv2.waitKey(1) & 0xFF == ord('q'):
+            key = cv2.waitKey(1) & 0xFF
+            if key == ord('q'):
                 break
+            elif key == ord('c'):
+                # Начать/повторить калибровку
+                calibrator.start_calibration()
+                print("Калибровка начата. Смотрите на точки в углах экрана и нажимайте ПРОБЕЛ.")
+            elif key == ord(' '):
+                # Добавить образец калибровки
+                if calibrator.is_calibrating and last_gaze_local is not None:
+                    if calibrator.add_calibration_sample(last_gaze_local):
+                        print("Калибровка завершена!")
+                    else:
+                        print(f"Точка {calibrator.current_point_index}/4 зафиксирована.")
 
         cap.release()
         cv2.destroyAllWindows()
