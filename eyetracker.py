@@ -19,9 +19,12 @@ class EyeTracker:
     Класс для отслеживания глаз и зрачков с использованием MediaPipe Face Mesh.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, minimal_mode: bool = True) -> None:
         """
         Инициализирует MediaPipe Face Mesh для отслеживания лица.
+
+        Параметры:
+            minimal_mode: Если True, отображается только крестик взгляда и инструкции (по умолчанию).
         """
         self.mp_face_mesh = mp.solutions.face_mesh
         self.face_mesh = self.mp_face_mesh.FaceMesh(
@@ -33,6 +36,9 @@ class EyeTracker:
         )
         self.mp_drawing = mp.solutions.drawing_utils
         self.mp_drawing_styles = mp.solutions.drawing_styles
+
+        # Режим отображения: True = только крестик и инструкции, False = полная визуализация
+        self.minimal_mode = minimal_mode
 
         # Временные переменные для сохранения данных между кадрами
         self._last_gaze_local = None
@@ -174,21 +180,24 @@ class EyeTracker:
         right_radius_2d = right_eyeball_radius_3d * width
 
         annotated_image = image.copy()
-        annotated_image = visualization.draw_eye_points(
-            annotated_image,
-            left_inner_2d, left_outer_2d, left_upper_lid_2d, left_eye_midpoint_2d,
-            right_inner_2d, right_outer_2d, right_upper_lid_2d, right_eye_midpoint_2d,
-            left_iris_center_2d, right_iris_center_2d,
-            left_eyeball_center_2d, right_eyeball_center_2d,
-            left_radius_2d, right_radius_2d,
-            left_eyeball_center_3d, right_eyeball_center_3d,
-            left_sphere_points, right_sphere_points,
-            left_iris_points_2d, right_iris_points_2d,
-            image.shape,
-            left_gaze_local,
-            right_gaze_local,
-            avg_gaze_local_final
-        )
+        
+        # В минимальном режиме не рисуем детали глаз
+        if not self.minimal_mode:
+            annotated_image = visualization.draw_eye_points(
+                annotated_image,
+                left_inner_2d, left_outer_2d, left_upper_lid_2d, left_eye_midpoint_2d,
+                right_inner_2d, right_outer_2d, right_upper_lid_2d, right_eye_midpoint_2d,
+                left_iris_center_2d, right_iris_center_2d,
+                left_eyeball_center_2d, right_eyeball_center_2d,
+                left_radius_2d, right_radius_2d,
+                left_eyeball_center_3d, right_eyeball_center_3d,
+                left_sphere_points, right_sphere_points,
+                left_iris_points_2d, right_iris_points_2d,
+                image.shape,
+                left_gaze_local,
+                right_gaze_local,
+                avg_gaze_local_final
+            )
 
         return annotated_image
 
@@ -239,7 +248,7 @@ class EyeTracker:
             if calibrator.is_calibrating:
                 frame = calibrator.draw_calibration_ui(frame)
             
-            # Если калибровка завершена, показываем предсказанную точку
+            # Если калибровка завершена, показываем предсказанную точку (крестик)
             if calibrator.calibration_complete and last_gaze_local is not None:
                 predicted_point = calibrator.predict_screen_point(last_gaze_local)
                 if predicted_point:
@@ -247,12 +256,23 @@ class EyeTracker:
                     height, width = frame.shape[:2]
                     img_x = int(predicted_point[0] * width / screen_width)
                     img_y = int(predicted_point[1] * height / screen_height)
-                    cv2.circle(frame, (img_x, img_y), 10, (255, 0, 0), -1)
+                    
+                    # Рисуем крестик (белый, толщина 2)
+                    cross_size = 15
+                    cv2.line(frame, 
+                            (img_x - cross_size, img_y), 
+                            (img_x + cross_size, img_y), 
+                            (255, 255, 255), 2)
+                    cv2.line(frame, 
+                            (img_x, img_y - cross_size), 
+                            (img_x, img_y + cross_size), 
+                            (255, 255, 255), 2)
             
             # Всегда выводим инструкции на экран
             height, width = frame.shape[:2]
             instructions = []
             instructions.append("Press 'C' to calibrate")
+            instructions.append("Press 'E' to toggle visualization mode")
             instructions.append("Press 'Q' to quit")
             if calibrator.is_calibrating:
                 instructions.append("Look at the point and press SPACE")
@@ -274,6 +294,11 @@ class EyeTracker:
                 # Начать/повторить калибровку
                 calibrator.start_calibration()
                 print("Calibration started. Look at the points on screen and press SPACE.")
+            elif key == ord('e'):
+                # Переключить режим отображения
+                self.minimal_mode = not self.minimal_mode
+                mode_text = "minimal" if self.minimal_mode else "full"
+                print(f"Visualization mode: {mode_text}")
             elif key == ord(' '):
                 # Добавить образец калибровки
                 if calibrator.is_calibrating and last_gaze_local is not None:
