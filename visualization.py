@@ -88,11 +88,9 @@ def draw_sphere_debug(
     cv2.circle(image, center_2d, 1, (0, 255, 0), -1)  # Зеленый центр
     
     # Рисуем точки, по которым построена сфера
-    for i, point_3d in enumerate(sphere_points):
+    for point_3d in sphere_points:
         point_2d = (int(point_3d[0] * width), int(point_3d[1] * height))
         cv2.circle(image, point_2d, 1, (255, 255, 0), -1)  # Cyan точки
-        cv2.putText(image, f"P{i+1}", (point_2d[0] + 8, point_2d[1] - 8),
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 255, 0), 1)
         # Линия от центра сферы до точки
         cv2.line(image, center_2d, point_2d, (128, 128, 128), 1)
     
@@ -135,6 +133,8 @@ def draw_eye_points(
     right_eyeball_center_3d: Optional[Tuple[float, float, float]] = None,
     left_sphere_points: Optional[List[np.ndarray]] = None,
     right_sphere_points: Optional[List[np.ndarray]] = None,
+    left_iris_points_2d: Optional[List[Tuple[int, int]]] = None,
+    right_iris_points_2d: Optional[List[Tuple[int, int]]] = None,
     image_shape: Optional[Tuple[int, int]] = None,
     avg_gaze_vector: Optional[np.ndarray] = None,
     head_pose: Optional[Tuple] = None
@@ -207,13 +207,25 @@ def draw_eye_points(
     if right_eyeball_center is not None:
         cv2.line(image, right_eye_midpoint, right_eyeball_center, (255, 0, 255), 1)
 
-    # Рисуем центр зрачка левого глаза (синим цветом) - мелкие точки
+    # Рисуем точки зрачка левого глаза
+    if left_iris_points_2d is not None:
+        for point in left_iris_points_2d:
+            cv2.circle(image, point, 1, (255, 0, 0), -1)
+    
+    # Рисуем точки зрачка правого глаза
+    if right_iris_points_2d is not None:
+        for point in right_iris_points_2d:
+            cv2.circle(image, point, 1, (255, 0, 0), -1)
+    
+    # Рисуем центр зрачка левого глаза (синим цветом)
     if left_iris_center is not None:
-        cv2.circle(image, left_iris_center, 1, (255, 0, 0), -1)
+        cv2.circle(image, left_iris_center, 3, (255, 0, 0), -1)
+        cv2.circle(image, left_iris_center, 5, (255, 0, 0), 1)
 
-    # Рисуем центр зрачка правого глаза (синим цветом) - мелкие точки
+    # Рисуем центр зрачка правого глаза (синим цветом)
     if right_iris_center is not None:
-        cv2.circle(image, right_iris_center, 1, (255, 0, 0), -1)
+        cv2.circle(image, right_iris_center, 3, (255, 0, 0), -1)
+        cv2.circle(image, right_iris_center, 5, (255, 0, 0), 1)
 
     # Рисуем центр глазного яблока левого глаза (красным цветом) - мелкие точки
     if left_eyeball_center is not None:

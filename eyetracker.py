@@ -87,6 +87,19 @@ class EyeTracker:
         right_iris_center_3d = eye_calculations.get_iris_center_3d(
             face_landmarks, constants.RIGHT_IRIS_INDICES
         )
+        
+        # Получаем точки зрачков в 2D для отрисовки
+        left_iris_points_2d = []
+        for idx in constants.LEFT_IRIS_INDICES:
+            landmark = face_landmarks.landmark[idx]
+            point_2d = project_3d_to_2d((landmark.x, landmark.y, landmark.z), image.shape)
+            left_iris_points_2d.append(point_2d)
+        
+        right_iris_points_2d = []
+        for idx in constants.RIGHT_IRIS_INDICES:
+            landmark = face_landmarks.landmark[idx]
+            point_2d = project_3d_to_2d((landmark.x, landmark.y, landmark.z), image.shape)
+            right_iris_points_2d.append(point_2d)
 
         # Получаем ключевые точки глаза в 2D для отрисовки
         left_inner_2d, left_outer_2d, left_upper_lid_2d, left_eye_midpoint_2d = visualization.get_eye_key_points_2d(
@@ -110,14 +123,7 @@ class EyeTracker:
             right_gaze_local = right_gaze_local / right_gaze_local_norm
         
         # Усредняем локальные направления взгляда
-        avg_gaze_local = (left_gaze_local + right_gaze_local) / 2.0
-        # avg_gaze_local_norm = np.linalg.norm(avg_gaze_local)
-        # if avg_gaze_local_norm > 0:
-        #     avg_gaze_local = avg_gaze_local / avg_gaze_local_norm
-        
-        # Преобразуем средний вектор в мировую систему координат
-        # avg_gaze_vector = rotation_matrix @ avg_gaze_local
-        
+        avg_gaze_local = (left_gaze_local + right_gaze_local) / 2.0        
         
         # Инвертируем средний вектор (меняем направление на противоположное)
         
@@ -131,9 +137,7 @@ class EyeTracker:
             right_eyeball_center_3d,
             right_iris_center_3d,
             rotation_matrix
-        )
-        
-        avg_gaze_vector = (left_gaze_vector + right_gaze_vector) / 2.0
+        )        
         
         # Выводим значения векторов в консоль
         print("\n=== ВЕКТОРЫ ВЗГЛЯДА ===")
@@ -142,12 +146,11 @@ class EyeTracker:
         print(f"avg_gaze_local: x={avg_gaze_local[0]:.6f}, y={avg_gaze_local[1]:.6f}, z={avg_gaze_local[2]:.6f}")
         print(f"left_gaze_vector (world): x={left_gaze_vector[0]:.6f}, y={left_gaze_vector[1]:.6f}, z={left_gaze_vector[2]:.6f}")
         print(f"right_gaze_vector (world): x={right_gaze_vector[0]:.6f}, y={right_gaze_vector[1]:.6f}, z={right_gaze_vector[2]:.6f}")
-        print(f"avg_gaze_vector (world): x={avg_gaze_vector[0]:.6f}, y={avg_gaze_vector[1]:.6f}, z={avg_gaze_vector[2]:.6f}")
+
         print("=" * 60)
 
         # Сохраняем данные для использования в отрисовке
         self._last_head_pose = (rotation_vector, translation_vector, rotation_matrix)
-        self._last_gaze_vectors = (left_gaze_vector, right_gaze_vector, avg_gaze_vector)
 
         # Проецируем центры глазных яблок на 2D
         left_eyeball_center_2d = project_3d_to_2d(left_eyeball_center_3d, image.shape)
@@ -172,6 +175,7 @@ class EyeTracker:
             left_radius_2d, right_radius_2d,
             left_eyeball_center_3d, right_eyeball_center_3d,
             left_sphere_points, right_sphere_points,
+            left_iris_points_2d, right_iris_points_2d,
             image.shape,
             avg_gaze_local,
             self._last_head_pose
