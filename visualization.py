@@ -136,6 +136,7 @@ def draw_eye_points(
     left_sphere_points: Optional[List[np.ndarray]] = None,
     right_sphere_points: Optional[List[np.ndarray]] = None,
     image_shape: Optional[Tuple[int, int]] = None,
+    avg_gaze_vector: Optional[np.ndarray] = None,
     head_pose: Optional[Tuple] = None
 ) -> np.ndarray:
     """
@@ -258,6 +259,34 @@ def draw_eye_points(
                 int(right_iris_center[1] + direction[1] * 500)
             )
             cv2.line(image, right_eyeball_center, extended_point, (0, 255, 255), 2)
+
+    # Рисуем средний вектор взгляда из центра каждого глаза
+    if (avg_gaze_vector is not None and image_shape is not None and
+            left_eyeball_center_3d is not None and right_eyeball_center_3d is not None):
+        height, width = image_shape[:2]
+        
+        # Проецируем средний вектор на 2D из центра левого глаза
+        left_center_2d = (
+            int(left_eyeball_center_3d[0] * width),
+            int(left_eyeball_center_3d[1] * height)
+        )
+        # Проецируем направление вектора (учитываем масштаб)
+        left_extended = (
+            int(left_center_2d[0] + avg_gaze_vector[0] * 500),
+            int(left_center_2d[1] + avg_gaze_vector[1] * 500)
+        )
+        cv2.line(image, left_center_2d, left_extended, (0, 0, 255), 1)
+        
+        # Проецируем средний вектор на 2D из центра правого глаза
+        right_center_2d = (
+            int(right_eyeball_center_3d[0] * width),
+            int(right_eyeball_center_3d[1] * height)
+        )
+        right_extended = (
+            int(right_center_2d[0] + avg_gaze_vector[0] * 500),
+            int(right_center_2d[1] + avg_gaze_vector[1] * 500)
+        )
+        cv2.line(image, right_center_2d, right_extended, (0, 0, 255), 1)
 
     # Отображаем информацию о head pose (если доступна)
     if head_pose is not None:

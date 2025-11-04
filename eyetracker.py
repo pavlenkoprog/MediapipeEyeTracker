@@ -98,7 +98,30 @@ class EyeTracker:
             constants.RIGHT_EYE_INNER_CORNER, constants.RIGHT_EYE_OUTER_CORNER, constants.RIGHT_UPPER_LID_IDX
         )
 
-        # Шаг 3: Вычисляем векторы направления взгляда
+        # Шаг 3: Вычисляем локальные векторы направления взгляда (до преобразования)
+        left_gaze_local = np.array(left_iris_center_3d) - np.array(left_eyeball_center_3d)
+        left_gaze_local_norm = np.linalg.norm(left_gaze_local)
+        if left_gaze_local_norm > 0:
+            left_gaze_local = left_gaze_local / left_gaze_local_norm
+        
+        right_gaze_local = np.array(right_iris_center_3d) - np.array(right_eyeball_center_3d)
+        right_gaze_local_norm = np.linalg.norm(right_gaze_local)
+        if right_gaze_local_norm > 0:
+            right_gaze_local = right_gaze_local / right_gaze_local_norm
+        
+        # Усредняем локальные направления взгляда
+        avg_gaze_local = (left_gaze_local + right_gaze_local) / 2.0
+        # avg_gaze_local_norm = np.linalg.norm(avg_gaze_local)
+        # if avg_gaze_local_norm > 0:
+        #     avg_gaze_local = avg_gaze_local / avg_gaze_local_norm
+        
+        # Преобразуем средний вектор в мировую систему координат
+        # avg_gaze_vector = rotation_matrix @ avg_gaze_local
+        
+        
+        # Инвертируем средний вектор (меняем направление на противоположное)
+        
+        # Вычисляем векторы направления взгляда для отображения индивидуальных
         left_gaze_vector = eye_calculations.compute_gaze_vector_3d(
             left_eyeball_center_3d,
             left_iris_center_3d,
@@ -109,10 +132,18 @@ class EyeTracker:
             right_iris_center_3d,
             rotation_matrix
         )
-
-        # Средний вектор взгляда для более стабильной оценки
+        
         avg_gaze_vector = (left_gaze_vector + right_gaze_vector) / 2.0
-        avg_gaze_vector = avg_gaze_vector / np.linalg.norm(avg_gaze_vector)
+        
+        # Выводим значения векторов в консоль
+        print("\n=== ВЕКТОРЫ ВЗГЛЯДА ===")
+        print(f"left_gaze_local: x={left_gaze_local[0]:.6f}, y={left_gaze_local[1]:.6f}, z={left_gaze_local[2]:.6f}")
+        print(f"right_gaze_local: x={right_gaze_local[0]:.6f}, y={right_gaze_local[1]:.6f}, z={right_gaze_local[2]:.6f}")
+        print(f"avg_gaze_local: x={avg_gaze_local[0]:.6f}, y={avg_gaze_local[1]:.6f}, z={avg_gaze_local[2]:.6f}")
+        print(f"left_gaze_vector (world): x={left_gaze_vector[0]:.6f}, y={left_gaze_vector[1]:.6f}, z={left_gaze_vector[2]:.6f}")
+        print(f"right_gaze_vector (world): x={right_gaze_vector[0]:.6f}, y={right_gaze_vector[1]:.6f}, z={right_gaze_vector[2]:.6f}")
+        print(f"avg_gaze_vector (world): x={avg_gaze_vector[0]:.6f}, y={avg_gaze_vector[1]:.6f}, z={avg_gaze_vector[2]:.6f}")
+        print("=" * 60)
 
         # Сохраняем данные для использования в отрисовке
         self._last_head_pose = (rotation_vector, translation_vector, rotation_matrix)
@@ -142,6 +173,7 @@ class EyeTracker:
             left_eyeball_center_3d, right_eyeball_center_3d,
             left_sphere_points, right_sphere_points,
             image.shape,
+            avg_gaze_local,
             self._last_head_pose
         )
 
