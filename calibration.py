@@ -195,14 +195,14 @@ class GazeCalibrator:
         img_x = int(screen_x * width / self.screen_width)
         img_y = int(screen_y * height / self.screen_height)
         
-        # Рисуем большую точку калибровки
-        cv2.circle(image, (img_x, img_y), 20, (0, 255, 0), -1)
-        cv2.circle(image, (img_x, img_y), 25, (0, 255, 0), 3)
+        # Рисуем точку калибровки (уменьшенная в 2 раза)
+        cv2.circle(image, (img_x, img_y), 10, (0, 255, 0), -1)
+        cv2.circle(image, (img_x, img_y), 13, (0, 255, 0), 2)
         
-        # Текст инструкции
-        text = f"Смотрите на точку и нажмите ПРОБЕЛ (Точка {self.current_point_index + 1}/4)"
-        cv2.putText(image, text, (10, 30), 
-                   cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
+        # Текст инструкции (тонкий шрифт, смещен ниже чтобы не перекрывать)
+        text = f"Look at the point and press SPACE (Point {self.current_point_index + 1}/4)"
+        cv2.putText(image, text, (10, 120), 
+                   cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
         
         return image
 

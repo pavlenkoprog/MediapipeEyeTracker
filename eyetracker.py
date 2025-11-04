@@ -219,7 +219,7 @@ class EyeTracker:
         # Последний локальный вектор взгляда
         last_gaze_local = None
         
-        # Создаем окно в полноэкранном режиме
+        # Создаем окно в полноэкранном режиме сразу при запуске
         cv2.namedWindow('Eye Tracker', cv2.WINDOW_NORMAL)
         cv2.setWindowProperty('Eye Tracker', cv2.WND_PROP_FULLSCREEN, cv2.WINDOW_FULLSCREEN)
 
@@ -248,6 +248,20 @@ class EyeTracker:
                     img_x = int(predicted_point[0] * width / screen_width)
                     img_y = int(predicted_point[1] * height / screen_height)
                     cv2.circle(frame, (img_x, img_y), 10, (255, 0, 0), -1)
+            
+            # Всегда выводим инструкции на экран
+            height, width = frame.shape[:2]
+            instructions = []
+            instructions.append("Press 'C' to calibrate")
+            instructions.append("Press 'Q' to quit")
+            if calibrator.is_calibrating:
+                instructions.append("Look at the point and press SPACE")
+            
+            # Рисуем инструкции в левом верхнем углу (тонкий шрифт)
+            y_offset = 30
+            for i, instruction in enumerate(instructions):
+                cv2.putText(frame, instruction, (10, y_offset + i * 35), 
+                           cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 0), 1)
             
             # Растягиваем изображение на весь экран
             frame_resized = cv2.resize(frame, (screen_width, screen_height))
