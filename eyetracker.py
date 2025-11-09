@@ -12,6 +12,87 @@ import landmarks
 import eye_calculations
 import visualization
 from geometry import project_3d_to_2d
+import sys
+import os
+
+# Добавляем папку dev в путь для импорта head_pose_calculator
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dev'))
+from head_pose_calculator import HeadPoseCalculator
+
+
+def euler_to_rotation_matrix(yaw: float, pitch: float, roll: float) -> np.ndarray:
+    """
+    Преобразует углы Эйлера (yaw, pitch, roll) в матрицу поворота.
+
+    Параметры:
+        yaw: Угол поворота вокруг оси Z (в градусах).
+        pitch: Угол поворота вокруг оси Y (в градусах).
+        roll: Угол поворота вокруг оси X (в градусах).
+
+    Возвращает:
+        np.ndarray: Матрица поворота 3x3.
+    """
+    # Конвертируем в радианы
+    yaw_rad = np.radians(yaw)
+    pitch_rad = np.radians(pitch)
+    roll_rad = np.radians(roll)
+
+    # Матрицы поворота вокруг каждой оси
+    cos_y, sin_y = np.cos(yaw_rad), np.sin(yaw_rad)
+    cos_p, sin_p = np.cos(pitch_rad), np.sin(pitch_rad)
+    cos_r, sin_r = np.cos(roll_rad), np.sin(roll_rad)
+
+    # Поворот вокруг Z (yaw)
+    Rz = np.array([
+        [cos_y, -sin_y, 0],
+        [sin_y, cos_y, 0],
+        [0, 0, 1]
+    ])
+
+    # Поворот вокруг Y (pitch)
+    Ry = np.array([
+        [cos_p, 0, sin_p],
+        [0, 1, 0],
+        [-sin_p, 0, cos_p]
+    ])
+
+    # Поворот вокруг X (roll)
+    Rx = np.array([
+        [1, 0, 0],
+        [0, cos_r, -sin_r],
+        [0, sin_r, cos_r]
+    ])
+
+    # Композиция поворотов: R = Rz * Ry * Rx
+    rotation_matrix = Rz @ Ry @ Rx
+
+    return rotation_matrix
+
+
+def compute_eyeball_center_with_offset(
+    outer_corner_3d: tuple,
+    eye_offset: np.ndarray,
+    rotation_matrix: np.ndarray
+) -> tuple:
+    """
+    Вычисляет центр глазного яблока используя вектор смещения, повернутый по матрице поворота головы.
+
+    Параметры:
+        outer_corner_3d: 3D координаты внешнего угла глаза.
+        eye_offset: Вектор смещения от outer_corner в выровненной системе координат.
+        rotation_matrix: Матрица поворота головы.
+
+    Возвращает:
+        tuple: 3D координаты центра глазного яблока (x, y, z).
+    """
+    # Преобразуем offset из выровненной системы в текущую систему координат
+    offset_in_camera_space = rotation_matrix @ eye_offset
+    
+    # Добавляем повернутый offset к outer_corner
+    outer_corner_array = np.array(outer_corner_3d)
+    center_3d = outer_corner_array + offset_in_camera_space
+    
+    return (float(center_3d[0]), float(center_3d[1]), float(center_3d[2]))
 
 
 class EyeTracker:
@@ -40,6 +121,13 @@ class EyeTracker:
         # Режим отображения: True = только крестик и инструкции, False = полная визуализация
         self.minimal_mode = minimal_mode
 
+        # Инициализируем Head Pose Calculator
+        self.head_pose_calculator = HeadPoseCalculator()
+
+        # Фиксированные векторы смещения для определения центра глазного яблока
+        self.left_eye_offset = np.array([0.03, 0.01, 0.0])  # Левый глаз
+        self.right_eye_offset = np.array([-0.03, 0.01, 0.0])  # Правый глаз
+
         # Временные переменные для сохранения данных между кадрами
         self._last_gaze_local = None
         self._last_left_gaze_local = None
@@ -67,17 +155,37 @@ class EyeTracker:
             face_landmarks, image.shape
         )
 
-        # Вычисляем центры глазных яблок в 3D
-        left_eyeball_center_3d, left_eyeball_radius_3d, left_sphere_points = eye_calculations.compute_eyeball_center_3d(
-            face_landmarks,
-            constants.LEFT_EYE_INDICES,
-            "ЛЕВЫЙ ГЛАЗ"
+        # Получаем координаты outer_corner для обоих глаз
+        left_outer_landmark = face_landmarks.landmark[constants.LEFT_EYE_OUTER_CORNER]
+        right_outer_landmark = face_landmarks.landmark[constants.RIGHT_EYE_OUTER_CORNER]
+        left_outer_3d = (left_outer_landmark.x, left_outer_landmark.y, left_outer_landmark.z)
+        right_outer_3d = (right_outer_landmark.x, right_outer_landmark.y, right_outer_landmark.z)
+
+        # Вычисляем углы наклона головы по outer_corner точкам
+        yaw, pitch, roll = self.head_pose_calculator.calculate_head_pose_from_eye_corners(
+            left_outer_3d, right_outer_3d
         )
-        right_eyeball_center_3d, right_eyeball_radius_3d, right_sphere_points = eye_calculations.compute_eyeball_center_3d(
-            face_landmarks,
-            constants.RIGHT_EYE_INDICES,
-            "ПРАВЫЙ ГЛАЗ"
+
+        # Преобразуем углы Эйлера в матрицу поворота
+        rotation_matrix = euler_to_rotation_matrix(yaw, pitch, roll)
+
+        # Вычисляем центры глазных яблок в 3D используя новый метод с векторами смещения
+        left_eyeball_center_3d = compute_eyeball_center_with_offset(
+            left_outer_3d,
+            self.left_eye_offset,
+            rotation_matrix
         )
+        right_eyeball_center_3d = compute_eyeball_center_with_offset(
+            right_outer_3d,
+            self.right_eye_offset,
+            rotation_matrix
+        )
+
+        # Используем фиксированный радиус для визуализации (приблизительное значение)
+        left_eyeball_radius_3d = 0.05
+        right_eyeball_radius_3d = 0.05
+        left_sphere_points = None
+        right_sphere_points = None
 
         # Вычисляем центры зрачков в 3D
         left_iris_center_3d = eye_calculations.get_iris_center_3d(
