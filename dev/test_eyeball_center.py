@@ -194,13 +194,78 @@ def test_eyeball_center(image_path: str = None) -> None:
     else:
         print(f"  → Голова не наклонена")
     
-    print(f"\nВектор поворота (rotation_vector): [{rotation_vector[0]:.4f}, {rotation_vector[1]:.4f}, {rotation_vector[2]:.4f}]")
-    print(f"Вектор смещения (translation_vector): [{translation_vector[0]:.2f}, {translation_vector[1]:.2f}, {translation_vector[2]:.2f}] мм")
+    # Исправляем индексацию для векторов (могут быть разной формы)
+    rv_0 = float(rotation_vector[0]) if rotation_vector.ndim == 1 else float(rotation_vector[0][0])
+    rv_1 = float(rotation_vector[1]) if rotation_vector.ndim == 1 else float(rotation_vector[1][0])
+    rv_2 = float(rotation_vector[2]) if rotation_vector.ndim == 1 else float(rotation_vector[2][0])
+    
+    tv_0 = float(translation_vector[0]) if translation_vector.ndim == 1 else float(translation_vector[0][0])
+    tv_1 = float(translation_vector[1]) if translation_vector.ndim == 1 else float(translation_vector[1][0])
+    tv_2 = float(translation_vector[2]) if translation_vector.ndim == 1 else float(translation_vector[2][0])
+    
+    print(f"\nВектор поворота (rotation_vector): [{rv_0:.4f}, {rv_1:.4f}, {rv_2:.4f}]")
+    print(f"Вектор смещения (translation_vector): [{tv_0:.2f}, {tv_1:.2f}, {tv_2:.2f}] мм")
     
     print("\nМатрица поворота:")
-    print(f"  [{rotation_matrix[0,0]:.4f}, {rotation_matrix[0,1]:.4f}, {rotation_matrix[0,2]:.4f}]")
-    print(f"  [{rotation_matrix[1,0]:.4f}, {rotation_matrix[1,1]:.4f}, {rotation_matrix[1,2]:.4f}]")
-    print(f"  [{rotation_matrix[2,0]:.4f}, {rotation_matrix[2,1]:.4f}, {rotation_matrix[2,2]:.4f}]")
+    print(f"  [{float(rotation_matrix[0,0]):.4f}, {float(rotation_matrix[0,1]):.4f}, {float(rotation_matrix[0,2]):.4f}]")
+    print(f"  [{float(rotation_matrix[1,0]):.4f}, {float(rotation_matrix[1,1]):.4f}, {float(rotation_matrix[1,2]):.4f}]")
+    print(f"  [{float(rotation_matrix[2,0]):.4f}, {float(rotation_matrix[2,1]):.4f}, {float(rotation_matrix[2,2]):.4f}]")
+
+    # Вычисляем выровненные координаты center_3d (если голова смотрит идеально ровно)
+    print("\n--- ВЫРОВНЕННЫЕ КООРДИНАТЫ (голова смотрит идеально ровно) ---")
+    
+    # rotation_matrix поворачивает из системы модели в систему камеры
+    # Чтобы выровнять голову, применяем обратную матрицу (транспонированную для ортогональной)
+    rotation_matrix_inv = rotation_matrix.T
+    
+    # Преобразуем center_3d в numpy массивы
+    left_center_3d_array = np.array(left_center_3d)
+    right_center_3d_array = np.array(right_center_3d)
+    
+    # Преобразуем outer_corner в numpy массивы
+    left_outer_array = np.array(left_outer)
+    right_outer_array = np.array(right_outer)
+    
+    # НАБОР 1: center_3d относительно outer_corner = [0,0,0] и без поворота головы
+    # Сначала выравниваем голову (убираем поворот) для обеих точек
+    left_center_aligned = rotation_matrix_inv @ left_center_3d_array
+    left_outer_aligned = rotation_matrix_inv @ left_outer_array
+    right_center_aligned = rotation_matrix_inv @ right_center_3d_array
+    right_outer_aligned = rotation_matrix_inv @ right_outer_array
+    
+    # Затем смещаем координаты так, чтобы outer_corner был в [0,0,0]
+    left_center_3d_set1 = left_center_aligned - left_outer_aligned
+    right_center_3d_set1 = right_center_aligned - right_outer_aligned
+    
+    # НАБОР 2: center_3d без поворота головы (outer_corner остается как есть)
+    left_center_3d_set2 = left_center_aligned
+    right_center_3d_set2 = right_center_aligned
+    
+    print(f"\nНАБОР 1: center_3d при outer_corner=[0,0,0] и без поворота головы")
+    print(f"ЛЕВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={left_center_3d_set1[0]:.6f}, y={left_center_3d_set1[1]:.6f}, z={left_center_3d_set1[2]:.6f}")
+    print(f"ПРАВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={right_center_3d_set1[0]:.6f}, y={right_center_3d_set1[1]:.6f}, z={right_center_3d_set1[2]:.6f}")
+    
+    print(f"\nНАБОР 2: center_3d без поворота головы (outer_corner остается как есть)")
+    print(f"ЛЕВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={left_center_3d_set2[0]:.6f}, y={left_center_3d_set2[1]:.6f}, z={left_center_3d_set2[2]:.6f}")
+    print(f"ПРАВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={right_center_3d_set2[0]:.6f}, y={right_center_3d_set2[1]:.6f}, z={right_center_3d_set2[2]:.6f}")
+    
+    print(f"\nДля справки - текущие координаты:")
+    print(f"ЛЕВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={left_center_3d[0]:.6f}, y={left_center_3d[1]:.6f}, z={left_center_3d[2]:.6f}")
+    print(f"  outer_corner: x={left_outer[0]:.6f}, y={left_outer[1]:.6f}, z={left_outer[2]:.6f}")
+    print(f"  Разница (center - outer): dx={left_center_3d[0] - left_outer[0]:.6f}, dy={left_center_3d[1] - left_outer[1]:.6f}, dz={left_center_3d[2] - left_outer[2]:.6f}")
+    print(f"ПРАВЫЙ ГЛАЗ:")
+    print(f"  center_3d: x={right_center_3d[0]:.6f}, y={right_center_3d[1]:.6f}, z={right_center_3d[2]:.6f}")
+    print(f"  outer_corner: x={right_outer[0]:.6f}, y={right_outer[1]:.6f}, z={right_outer[2]:.6f}")
+    print(f"  Разница (center - outer): dx={right_center_3d[0] - right_outer[0]:.6f}, dy={right_center_3d[1] - right_outer[1]:.6f}, dz={right_center_3d[2] - right_outer[2]:.6f}")
+    
+    print(f"\nПроверка НАБОР 1 (должна быть близка к разнице выше, но в выровненной системе):")
+    print(f"ЛЕВЫЙ ГЛАЗ - разница в выровненной системе: dx={left_center_3d_set1[0]:.6f}, dy={left_center_3d_set1[1]:.6f}, dz={left_center_3d_set1[2]:.6f}")
+    print(f"ПРАВЫЙ ГЛАЗ - разница в выровненной системе: dx={right_center_3d_set1[0]:.6f}, dy={right_center_3d_set1[1]:.6f}, dz={right_center_3d_set1[2]:.6f}")
 
     print("\n" + "=" * 60)
 
